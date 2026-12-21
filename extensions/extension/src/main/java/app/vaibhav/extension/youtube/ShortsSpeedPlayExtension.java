@@ -42,27 +42,26 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * Official Instagram Reels-style 2x speed play with slide-down-to-lock and
- * slide-down-to-unlock for YouTube Shorts.
+ * Clean from-scratch Instagram Reels-style 2x speed controller for YouTube Shorts.
+ *
  * <ul>
- *     <li>Hold left/right edge for 2x speed: top pill shows {@code 2x speed},
- *         bottom hint shows {@code [lock] Slide down to lock 2x}.</li>
- *     <li>Slide down and release to lock: top pill shows {@code Locked at 2x speed}
- *         (auto-fades out), bottom hint shows {@code [lock] Slide down for normal speed}.</li>
- *     <li>While locked, hold left/right edge, slide down until the padlock opens
- *         ({@code Release for normal speed}), and release to unlock back to normal speed.
- *         Top pill shows {@code Back to normal speed} (auto-fades out).</li>
+ *     <li>Hold left/right edge for 2x speed ({@code 2x speed} top pill +
+ *         {@code Slide down to lock 2x} bottom hint).</li>
+ *     <li>Slide down and release to lock ({@code Locked at 2x speed} top pill +
+ *         {@code Slide down for normal speed} bottom hint).</li>
+ *     <li>While locked, swipe down immediately on the edge (no long-press required) OR
+ *         hold and slide down until the padlock opens ({@code Release for normal speed}),
+ *         then release to return to normal speed ({@code Back to normal speed} top pill).</li>
  *     <li>Tapping the bottom hint directly while locked also unlocks immediately.</li>
  * </ul>
  */
 @SuppressWarnings("unused")
 public final class ShortsSpeedPlayExtension {
 
-    private enum Mode {
+    private enum State {
         NORMAL,
-        HOLDING_TO_LOCK,
-        LOCKED,
-        HOLDING_TO_UNLOCK
+        HOLDING,
+        LOCKED
     }
 
     private static final String UTILS_CLASS = "app.morphe.extension.shared.Utils";
@@ -73,54 +72,77 @@ public final class ShortsSpeedPlayExtension {
     private static final String REMEMBER_SPEED_CLASS =
             "app.morphe.extension.youtube.patches.playback.speed.RememberPlaybackSpeedPatch";
 
-    private static final long HOLD_DELAY_MS = 240L;
-    private static final long REAPPLY_LOCKED_DELAY_MS = 150L;
-    private static final long LOCKED_TOAST_DURATION_MS = 1800L;
-    private static final long UNLOCKED_TOAST_DURATION_MS = 1600L;
+    private static final long HOLD_DELAY_MS = 220L;
+    private static final long LOCKED_TOAST_MS = 1800L;
+    private static final long UNLOCKED_TOAST_MS = 1600L;
+    private static final long REAPPLY_LOCKED_MS = 150L;
+    private static final long CONFIRM_UNLOCK_MS = 60L;
 
-    private static final float EDGE_FRACTION = 0.28f;
-    private static final float TOP_EXCLUDE_FRACTION = 0.10f;
-    private static final float BOTTOM_EXCLUDE_FRACTION = 0.85f;
+    private static final float EDGE_FRACTION = 0.30f;
+    private static final float TOP_EXCLUDE_FRACTION = 0.08f;
+    private static final float BOTTOM_EXCLUDE_FRACTION = 0.88f;
     private static final float DEFAULT_HOLD_SPEED = 2.0f;
-    private static final float SLIDE_THRESHOLD_DP = 44f;
-    private static final float SLIDE_HYSTERESIS_DP = 32f;
 
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static final float LOCK_SLIDE_DP = 42f;
+    private static final float LOCK_HYSTERESIS_DP = 30f;
+    private static final float UNLOCK_SLIDE_DP = 40f;
+    private static final float UNLOCK_HYSTERESIS_DP = 26f;
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile boolean shortsOpen = false;
-    private static Mode mode = Mode.NORMAL;
-    private static boolean holdScheduled = false;
-    private static boolean slideThresholdMet = false;
+    private static State state = State.NORMAL;
 
-    private static float previousSpeed = 1.0f;
-    private static float activeSpeed = DEFAULT_HOLD_SPEED;
-    private static float downX = 0f;
-    private static float downY = 0f;
-    private static long downTime = 0L;
-    private static int activePointerId = MotionEvent.INVALID_POINTER_ID;
+    // Hold-to-2x / slide-to-lock tracking
+    private static boolean holdTimerArmed = false;
+    private static boolean willLock = false;
 
+    // Slide-down-to-unlock tracking (active while state == LOCKED)
+    private static boolean unlockCandidate = false;
+    private static boolean unlockTimerArmed = false;
+    private static boolean unlockGestureActive = false;
+    private static boolean willUnlock = false;
+
+    // Shared touch origin
+    private static float startX = 0f;
+    private static float startY = 0f;
+    private static long startTime = 0L;
+    private static int pointerId = MotionEvent.INVALID_POINTER_ID;
+
+    // Speed bookkeeping
+    private static float normalSpeed = 1.0f;
+    private static float fastSpeed = DEFAULT_HOLD_SPEED;
+
+    // View references
     private static WeakReference<Activity> activityRef = new WeakReference<>(null);
-    private static WeakReference<TextView> topToastRef = new WeakReference<>(null);
-    private static WeakReference<LinearLayout> bottomHintRef = new WeakReference<>(null);
-    private static WeakReference<ImageView> bottomLockIconRef = new WeakReference<>(null);
-    private static WeakReference<PadlockDrawable> bottomLockDrawableRef = new WeakReference<>(null);
-    private static WeakReference<TextView> bottomHintTextRef = new WeakReference<>(null);
+    private static WeakReference<TextView> topPillRef = new WeakReference<>(null);
+    private static WeakReference<LinearLayout> bottomRowRef = new WeakReference<>(null);
+    private static WeakReference<PadlockDrawable> bottomLockRef = new WeakReference<>(null);
+    private static WeakReference<TextView> bottomTextRef = new WeakReference<>(null);
 
+    // Reflection cache
+    private static boolean reflectionReady = false;
+    private static boolean videoObserverAdded = false;
     private static Method getActivityMethod;
-    private static Method getPlaybackSpeedMethod;
-    private static Method setShortsPlaybackSpeedMethod;
-    private static Method isLiveStreamMethod;
-    private static Method getTapAndHoldSpeedMethod;
-    private static Field speedmasterActiveField;
-    private static boolean reflectionInitialized = false;
-    private static boolean videoObserverRegistered = false;
+    private static Method getSpeedMethod;
+    private static Method setShortsSpeedMethod;
+    private static Method isLiveMethod;
+    private static Method getHoldSpeedMethod;
+    private static Field speedmasterField;
 
-    private static final Runnable ACTIVATE_HOLD_RUNNABLE = ShortsSpeedPlayExtension::activateHold;
-    private static final Runnable AUTO_HIDE_TOP_TOAST_RUNNABLE = ShortsSpeedPlayExtension::hideTopToast;
-    private static final Runnable REAPPLY_LOCKED_SPEED_RUNNABLE = () -> {
-        if (shortsOpen && isLockedMode() && !isLiveStream()) {
-            setSpeedmasterActive(true);
-            setShortsSpeed(activeSpeed);
+    private static final Runnable ENTER_HOLD = ShortsSpeedPlayExtension::onHoldTimerFired;
+    private static final Runnable ENTER_UNLOCK_HOLD = ShortsSpeedPlayExtension::onUnlockHoldTimerFired;
+    private static final Runnable HIDE_TOP_PILL = ShortsSpeedPlayExtension::fadeOutTopPill;
+    private static final Runnable CONFIRM_UNLOCK_SPEED = () -> {
+        if (state == State.NORMAL && !isLive()) {
+            setSpeedmaster(false);
+            applySpeed(normalSpeed);
+        }
+    };
+    private static final Runnable REAPPLY_LOCKED_SPEED = () -> {
+        if (shortsOpen && state == State.LOCKED && !isLive()) {
+            setSpeedmaster(true);
+            applySpeed(fastSpeed);
         }
     };
 
@@ -128,107 +150,92 @@ public final class ShortsSpeedPlayExtension {
     }
 
     /**
-     * Injection point called at the start of {@code ShortsPlayerState.setOpen(boolean)}.
+     * Injection point called from {@code ShortsPlayerState.setOpen(boolean)}.
      */
     public static void onShortsStateChanged(boolean open) {
         shortsOpen = open;
-        MAIN_HANDLER.post(() -> {
+        MAIN.post(() -> {
             if (open) {
-                registerVideoChangeObserverIfNeeded();
-                installCallbackIfNeeded();
+                ensureVideoObserver();
+                ensureWindowCallback();
             } else {
-                unlockAndReset(false);
+                forceReset(false);
             }
         });
     }
 
     static void resetIfDisabled() {
-        MAIN_HANDLER.post(() -> unlockAndReset(false));
+        MAIN.post(() -> forceReset(false));
     }
 
-    private static boolean isHoldingMode() {
-        return mode == Mode.HOLDING_TO_LOCK || mode == Mode.HOLDING_TO_UNLOCK;
-    }
-
-    private static boolean isLockedMode() {
-        return mode == Mode.LOCKED || mode == Mode.HOLDING_TO_UNLOCK;
-    }
+    // -------------------------------------------------------------------------
+    // Reflection helpers (universal across Morphe versions)
+    // -------------------------------------------------------------------------
 
     private static void initReflection() {
-        if (reflectionInitialized) {
+        if (reflectionReady) {
             return;
         }
-        reflectionInitialized = true;
+        reflectionReady = true;
 
         try {
-            Class<?> utils = Class.forName(UTILS_CLASS);
-            getActivityMethod = utils.getMethod("getActivity");
+            getActivityMethod = Class.forName(UTILS_CLASS).getMethod("getActivity");
         } catch (Throwable ignored) {
         }
-
         try {
-            Class<?> videoInfo = Class.forName(VIDEO_INFO_CLASS);
-            getPlaybackSpeedMethod = videoInfo.getMethod("getPlaybackSpeed");
-            setShortsPlaybackSpeedMethod = videoInfo.getMethod("setShortsPlaybackSpeed", float.class);
-            isLiveStreamMethod = videoInfo.getMethod("isLiveStream");
+            Class<?> info = Class.forName(VIDEO_INFO_CLASS);
+            getSpeedMethod = info.getMethod("getPlaybackSpeed");
+            setShortsSpeedMethod = info.getMethod("setShortsPlaybackSpeed", float.class);
+            isLiveMethod = info.getMethod("isLiveStream");
         } catch (Throwable ignored) {
         }
-
         try {
-            Class<?> customSpeed = Class.forName(CUSTOM_SPEED_CLASS);
-            getTapAndHoldSpeedMethod = customSpeed.getMethod("getTapAndHoldSpeed");
+            getHoldSpeedMethod = Class.forName(CUSTOM_SPEED_CLASS).getMethod("getTapAndHoldSpeed");
         } catch (Throwable ignored) {
         }
-
         try {
-            Class<?> rememberSpeed = Class.forName(REMEMBER_SPEED_CLASS);
-            Field field = rememberSpeed.getDeclaredField("speedmasterActive");
-            field.setAccessible(true);
-            speedmasterActiveField = field;
+            Field f = Class.forName(REMEMBER_SPEED_CLASS).getDeclaredField("speedmasterActive");
+            f.setAccessible(true);
+            speedmasterField = f;
         } catch (Throwable ignored) {
         }
     }
 
-    private static void registerVideoChangeObserverIfNeeded() {
-        if (videoObserverRegistered) {
+    private static void ensureVideoObserver() {
+        if (videoObserverAdded) {
             return;
         }
         try {
-            Class<?> videoInfo = Class.forName(VIDEO_INFO_CLASS);
-            Field eventField = videoInfo.getField("onVideoIdChange");
-            Object eventObj = eventField.get(null);
-            if (eventObj != null) {
-                Method addObserver = eventObj.getClass().getMethod("addObserver", Consumer.class);
-                Consumer<String> observer = videoId -> {
-                    if (shortsOpen && isLockedMode()) {
-                        MAIN_HANDLER.removeCallbacks(REAPPLY_LOCKED_SPEED_RUNNABLE);
-                        MAIN_HANDLER.postDelayed(REAPPLY_LOCKED_SPEED_RUNNABLE, REAPPLY_LOCKED_DELAY_MS);
+            Field field = Class.forName(VIDEO_INFO_CLASS).getField("onVideoIdChange");
+            Object event = field.get(null);
+            if (event != null) {
+                Method add = event.getClass().getMethod("addObserver", Consumer.class);
+                Consumer<String> listener = id -> {
+                    if (shortsOpen && state == State.LOCKED) {
+                        MAIN.removeCallbacks(REAPPLY_LOCKED_SPEED);
+                        MAIN.postDelayed(REAPPLY_LOCKED_SPEED, REAPPLY_LOCKED_MS);
                     }
                 };
-                addObserver.invoke(eventObj, observer);
-                videoObserverRegistered = true;
+                add.invoke(event, listener);
+                videoObserverAdded = true;
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private static Activity resolveActivity() {
+    private static void ensureWindowCallback() {
         initReflection();
         try {
+            Activity activity = null;
             if (getActivityMethod != null) {
-                Object result = getActivityMethod.invoke(null);
-                if (result instanceof Activity activity) {
-                    return activity;
+                Object res = getActivityMethod.invoke(null);
+                if (res instanceof Activity a) {
+                    activity = a;
                 }
             }
-        } catch (Throwable ignored) {
-        }
-        return activityRef.get();
-    }
-
-    private static void installCallbackIfNeeded() {
-        try {
-            Activity activity = resolveActivity();
+            if (activity == null) {
+                activity = activityRef.get();
+            }
             if (activity == null || activity.isFinishing()) {
                 return;
             }
@@ -238,277 +245,325 @@ public final class ShortsSpeedPlayExtension {
             }
             activityRef = new WeakReference<>(activity);
             Window.Callback current = window.getCallback();
-            if (current != null && !(current instanceof ShortsSpeedWindowCallback)) {
-                window.setCallback(new ShortsSpeedWindowCallback(current, activity));
+            if (current != null && !(current instanceof InstagramSpeedCallback)) {
+                window.setCallback(new InstagramSpeedCallback(current, activity));
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private static boolean isLiveStream() {
+    private static boolean isLive() {
         initReflection();
         try {
-            if (isLiveStreamMethod != null) {
-                Object res = isLiveStreamMethod.invoke(null);
-                return Boolean.TRUE.equals(res);
-            }
+            return isLiveMethod != null && Boolean.TRUE.equals(isLiveMethod.invoke(null));
         } catch (Throwable ignored) {
+            return false;
         }
-        return false;
     }
 
-    private static float getCurrentPlaybackSpeed() {
+    private static float readCurrentSpeed() {
         initReflection();
         try {
-            if (getPlaybackSpeedMethod != null) {
-                Object res = getPlaybackSpeedMethod.invoke(null);
-                if (res instanceof Float f && !Float.isNaN(f) && f > 0f) {
-                    return f;
-                }
+            if (getSpeedMethod != null && getSpeedMethod.invoke(null) instanceof Float f
+                    && !Float.isNaN(f) && f > 0f) {
+                return f;
             }
         } catch (Throwable ignored) {
         }
         return 1.0f;
     }
 
-    private static float getTargetHoldSpeed() {
+    private static float readFastSpeed() {
         initReflection();
         try {
-            if (getTapAndHoldSpeedMethod != null) {
-                Object res = getTapAndHoldSpeedMethod.invoke(null);
-                if (res instanceof Float f && !Float.isNaN(f) && f > 1.0f && f <= 8.0f) {
-                    return f;
-                }
+            if (getHoldSpeedMethod != null && getHoldSpeedMethod.invoke(null) instanceof Float f
+                    && !Float.isNaN(f) && f > 1.0f && f <= 8.0f) {
+                return f;
             }
         } catch (Throwable ignored) {
         }
         return DEFAULT_HOLD_SPEED;
     }
 
-    private static void setShortsSpeed(float speed) {
+    private static void applySpeed(float speed) {
         initReflection();
         try {
-            if (setShortsPlaybackSpeedMethod != null) {
-                setShortsPlaybackSpeedMethod.invoke(null, speed);
+            if (setShortsSpeedMethod != null) {
+                setShortsSpeedMethod.invoke(null, speed);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private static void setSpeedmasterActive(boolean active) {
+    private static void setSpeedmaster(boolean active) {
         initReflection();
         try {
-            if (speedmasterActiveField != null) {
-                speedmasterActiveField.setBoolean(null, active);
+            if (speedmasterField != null) {
+                speedmasterField.setBoolean(null, active);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private static void cancelScheduledHold() {
-        if (holdScheduled) {
-            holdScheduled = false;
-            MAIN_HANDLER.removeCallbacks(ACTIVATE_HOLD_RUNNABLE);
+    // -------------------------------------------------------------------------
+    // State transitions
+    // -------------------------------------------------------------------------
+
+    private static void cancelTimers() {
+        if (holdTimerArmed) {
+            holdTimerArmed = false;
+            MAIN.removeCallbacks(ENTER_HOLD);
+        }
+        if (unlockTimerArmed) {
+            unlockTimerArmed = false;
+            MAIN.removeCallbacks(ENTER_UNLOCK_HOLD);
         }
     }
 
-    private static void activateHold() {
-        if (!shortsOpen || !holdScheduled || isHoldingMode() || !CustomSettingsExtension.isShortsSpeedPlayEnabled()) {
+    private static void onHoldTimerFired() {
+        if (!shortsOpen || !holdTimerArmed || state != State.NORMAL
+                || !CustomSettingsExtension.isShortsSpeedPlayEnabled()) {
             return;
         }
-        holdScheduled = false;
-
-        if (isLiveStream()) {
+        holdTimerArmed = false;
+        if (isLive()) {
             return;
         }
-
         Activity activity = activityRef.get();
         if (activity == null || activity.isFinishing()) {
             return;
         }
-
         Window window = activity.getWindow();
         if (window == null) {
             return;
         }
 
-        slideThresholdMet = false;
+        fastSpeed = readFastSpeed();
+        float cur = readCurrentSpeed();
+        normalSpeed = (cur > 0f && !Float.isNaN(cur) && cur < fastSpeed - 0.05f) ? cur : 1.0f;
 
-        if (mode == Mode.LOCKED) {
-            mode = Mode.HOLDING_TO_UNLOCK;
-            sendSyntheticCancel(window);
-            performHaptic(window, HapticFeedbackConstants.LONG_PRESS);
-            showBottomHint(activity, true, "Slide down for normal speed", 1f, false);
+        state = State.HOLDING;
+        willLock = false;
+
+        MAIN.removeCallbacks(CONFIRM_UNLOCK_SPEED);
+        setSpeedmaster(true);
+        applySpeed(fastSpeed);
+
+        cancelUnderlyingTouch(window);
+        haptic(window, HapticFeedbackConstants.LONG_PRESS);
+
+        String label = formatSpeed(fastSpeed);
+        showTopPill(activity, label + " speed", 0L);
+        showBottomHint(activity, false, "Slide down to lock " + label, 0.92f, false, false);
+    }
+
+    private static void onUnlockHoldTimerFired() {
+        if (!shortsOpen || !unlockTimerArmed || state != State.LOCKED
+                || !CustomSettingsExtension.isShortsSpeedPlayEnabled()) {
+            return;
+        }
+        unlockTimerArmed = false;
+        if (unlockGestureActive) {
+            return;
+        }
+        Activity activity = activityRef.get();
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        Window window = activity.getWindow();
+        if (window == null) {
+            return;
+        }
+        claimUnlockGesture(activity, window);
+    }
+
+    private static void claimUnlockGesture(Activity activity, Window window) {
+        cancelTimers();
+        unlockGestureActive = true;
+        willUnlock = false;
+        cancelUnderlyingTouch(window);
+        haptic(window, HapticFeedbackConstants.CLOCK_TICK);
+        showBottomHint(activity, true, "Slide down for normal speed", 1.0f, false, false);
+    }
+
+    private static void updateHoldingSlide(Activity activity, float rawY) {
+        float down = rawY - startY;
+        float lockPx = dpF(activity, LOCK_SLIDE_DP);
+        float hystPx = dpF(activity, LOCK_HYSTERESIS_DP);
+
+        boolean next = willLock ? (down >= hystPx) : (down >= lockPx);
+        if (next == willLock) {
+            return;
+        }
+        willLock = next;
+        haptic(activity.getWindow(), HapticFeedbackConstants.CLOCK_TICK);
+
+        String label = formatSpeed(fastSpeed);
+        if (willLock) {
+            showBottomHint(activity, true, "Release to lock " + label, 1.0f, true, false);
         } else {
-            previousSpeed = getCurrentPlaybackSpeed();
-            activeSpeed = getTargetHoldSpeed();
-            mode = Mode.HOLDING_TO_LOCK;
-            setSpeedmasterActive(true);
-            setShortsSpeed(activeSpeed);
-
-            sendSyntheticCancel(window);
-            performHaptic(window, HapticFeedbackConstants.LONG_PRESS);
-
-            String speedLabel = formatSpeed(activeSpeed);
-            showTopToast(activity, speedLabel + " speed", 0L);
-            showBottomHint(activity, false, "Slide down to lock " + speedLabel, 0.92f, false);
+            showBottomHint(activity, false, "Slide down to lock " + label, 0.92f, false, false);
         }
     }
 
-    private static void handleHoldMove(Activity activity, float currentY) {
-        float deltaDown = currentY - downY;
-        float lockPx = dpFloat(activity, SLIDE_THRESHOLD_DP);
-        float hysteresisPx = dpFloat(activity, SLIDE_HYSTERESIS_DP);
+    private static void updateUnlockSlide(Activity activity, float rawY) {
+        float down = rawY - startY;
+        float unlockPx = dpF(activity, UNLOCK_SLIDE_DP);
+        float hystPx = dpF(activity, UNLOCK_HYSTERESIS_DP);
 
-        boolean met = slideThresholdMet ? (deltaDown >= hysteresisPx) : (deltaDown >= lockPx);
-        if (met == slideThresholdMet) {
+        boolean next = willUnlock ? (down >= hystPx) : (down >= unlockPx);
+        if (next == willUnlock) {
             return;
         }
-        slideThresholdMet = met;
-        performHaptic(activity.getWindow(), HapticFeedbackConstants.CLOCK_TICK);
+        willUnlock = next;
+        haptic(activity.getWindow(), HapticFeedbackConstants.CLOCK_TICK);
 
-        String speedLabel = formatSpeed(activeSpeed);
-        if (mode == Mode.HOLDING_TO_LOCK) {
-            if (slideThresholdMet) {
-                showBottomHint(activity, true, "Release to lock " + speedLabel, 1f, false);
-            } else {
-                showBottomHint(activity, false, "Slide down to lock " + speedLabel, 0.92f, false);
-            }
-        } else if (mode == Mode.HOLDING_TO_UNLOCK) {
-            if (slideThresholdMet) {
-                showBottomHint(activity, false, "Release for normal speed", 1f, false);
-            } else {
-                showBottomHint(activity, true, "Slide down for normal speed", 1f, false);
-            }
+        if (willUnlock) {
+            showBottomHint(activity, false, "Release for normal speed", 1.0f, true, false);
+        } else {
+            showBottomHint(activity, true, "Slide down for normal speed", 0.95f, false, false);
         }
     }
 
-    private static void finishHold(boolean fromUserRelease) {
-        cancelScheduledHold();
-        activePointerId = MotionEvent.INVALID_POINTER_ID;
-
-        if (!isHoldingMode()) {
+    private static void completeHolding(boolean userReleased) {
+        cancelTimers();
+        pointerId = MotionEvent.INVALID_POINTER_ID;
+        if (state != State.HOLDING) {
             return;
         }
-
-        Mode prevMode = mode;
-        boolean met = slideThresholdMet;
-        slideThresholdMet = false;
+        boolean lockNow = userReleased && willLock;
+        willLock = false;
 
         Activity activity = activityRef.get();
-
-        if (prevMode == Mode.HOLDING_TO_LOCK) {
-            if (fromUserRelease && met) {
-                // Lock at 2x speed (official Instagram Reels style).
-                mode = Mode.LOCKED;
-                setSpeedmasterActive(true);
-                setShortsSpeed(activeSpeed);
-                if (activity != null && !activity.isFinishing()) {
-                    String speedLabel = formatSpeed(activeSpeed);
-                    showTopToast(activity, "Locked at " + speedLabel + " speed", LOCKED_TOAST_DURATION_MS);
-                    showBottomHint(activity, true, "Slide down for normal speed", 0.85f, true);
-                }
-            } else {
-                // Normal hold released -> restore previous speed.
-                mode = Mode.NORMAL;
-                setSpeedmasterActive(false);
-                setShortsSpeed(previousSpeed);
-                hideTopToast();
-                hideBottomHint();
+        if (lockNow) {
+            state = State.LOCKED;
+            setSpeedmaster(true);
+            applySpeed(fastSpeed);
+            if (activity != null && !activity.isFinishing()) {
+                showTopPill(activity, "Locked at " + formatSpeed(fastSpeed) + " speed", LOCKED_TOAST_MS);
+                showBottomHint(activity, true, "Slide down for normal speed", 0.88f, false, true);
             }
-        } else if (prevMode == Mode.HOLDING_TO_UNLOCK) {
-            if (fromUserRelease && met) {
-                // Slide-down + release while locked -> unlock back to normal speed.
-                unlockAndReset(true);
-            } else {
-                // Released without sliding down -> stay locked.
-                mode = Mode.LOCKED;
-                if (activity != null && !activity.isFinishing()) {
-                    showBottomHint(activity, true, "Slide down for normal speed", 0.85f, true);
-                }
+        } else {
+            state = State.NORMAL;
+            setSpeedmaster(false);
+            applySpeed(normalSpeed);
+            fadeOutTopPill();
+            fadeOutBottomHint();
+        }
+    }
+
+    private static void completeUnlock(boolean userReleased) {
+        cancelTimers();
+        pointerId = MotionEvent.INVALID_POINTER_ID;
+        unlockCandidate = false;
+        boolean wasActive = unlockGestureActive;
+        boolean doUnlock = userReleased && willUnlock;
+        unlockGestureActive = false;
+        willUnlock = false;
+
+        if (!wasActive) {
+            return;
+        }
+
+        if (doUnlock) {
+            forceReset(true);
+        } else if (state == State.LOCKED) {
+            Activity activity = activityRef.get();
+            if (activity != null && !activity.isFinishing()) {
+                showBottomHint(activity, true, "Slide down for normal speed", 0.88f, false, true);
             }
         }
     }
 
-    private static void unlockAndReset(boolean showToast) {
-        cancelScheduledHold();
-        MAIN_HANDLER.removeCallbacks(REAPPLY_LOCKED_SPEED_RUNNABLE);
-        activePointerId = MotionEvent.INVALID_POINTER_ID;
-        slideThresholdMet = false;
+    private static void forceReset(boolean showUnlockedPill) {
+        cancelTimers();
+        MAIN.removeCallbacks(REAPPLY_LOCKED_SPEED);
+        pointerId = MotionEvent.INVALID_POINTER_ID;
+        willLock = false;
+        unlockCandidate = false;
+        unlockGestureActive = false;
+        willUnlock = false;
 
-        boolean wasActive = mode != Mode.NORMAL;
-        mode = Mode.NORMAL;
+        boolean wasActive = state != State.NORMAL;
+        state = State.NORMAL;
 
-        hideBottomHint();
+        fadeOutBottomHint();
 
         if (wasActive) {
-            setSpeedmasterActive(false);
-            setShortsSpeed(previousSpeed);
+            float restore = (normalSpeed > 0f && !Float.isNaN(normalSpeed) && normalSpeed < fastSpeed - 0.05f)
+                    ? normalSpeed
+                    : 1.0f;
+            normalSpeed = restore;
+            setSpeedmaster(false);
+            applySpeed(restore);
+
+            // Safety confirmation in case YouTube's internal speed listener overwrote the reset.
+            MAIN.removeCallbacks(CONFIRM_UNLOCK_SPEED);
+            MAIN.postDelayed(CONFIRM_UNLOCK_SPEED, CONFIRM_UNLOCK_MS);
+
             Activity activity = activityRef.get();
-            if (showToast && activity != null && !activity.isFinishing()) {
-                performHaptic(activity.getWindow(), HapticFeedbackConstants.CLOCK_TICK);
-                showTopToast(activity, "Back to normal speed", UNLOCKED_TOAST_DURATION_MS);
+            if (showUnlockedPill && activity != null && !activity.isFinishing()) {
+                haptic(activity.getWindow(), HapticFeedbackConstants.CLOCK_TICK);
+                showTopPill(activity, "Back to normal speed", UNLOCKED_TOAST_MS);
                 return;
             }
         }
-        hideTopToast();
+        fadeOutTopPill();
     }
 
-    private static void sendSyntheticCancel(Window window) {
-        Window.Callback callback = window.getCallback();
-        if (callback instanceof ShortsSpeedWindowCallback wrappedCallback) {
+    private static void cancelUnderlyingTouch(Window window) {
+        Window.Callback cb = window.getCallback();
+        if (cb instanceof InstagramSpeedCallback wrappedCb) {
             long now = SystemClock.uptimeMillis();
-            MotionEvent cancelEvent = MotionEvent.obtain(
-                    downTime, now, MotionEvent.ACTION_CANCEL, downX, downY, 0
-            );
+            MotionEvent cancel = MotionEvent.obtain(startTime, now, MotionEvent.ACTION_CANCEL, startX, startY, 0);
             try {
-                wrappedCallback.wrapped.dispatchTouchEvent(cancelEvent);
+                wrappedCb.wrapped.dispatchTouchEvent(cancel);
             } finally {
-                cancelEvent.recycle();
+                cancel.recycle();
             }
         }
     }
 
-    private static void performHaptic(Window window, int type) {
+    private static void haptic(Window window, int type) {
         if (window != null && window.getDecorView() != null) {
             window.getDecorView().performHapticFeedback(type);
         }
     }
 
     // -------------------------------------------------------------------------
-    // Official Instagram Reels-style UI:
-    //   Top-center rounded dark pill:  "2x speed" / "Locked at 2x speed" / "Back to normal speed"
-    //   Bottom-center subtle lock row: "[lock] Slide down to lock 2x" / "Slide down for normal speed"
+    // Official Instagram Reels UI
+    //   Top-center rounded dark box:   "2x speed" / "Locked at 2x speed" / "Back to normal speed"
+    //   Bottom-center padlock + text:  "Slide down to lock 2x" / "Slide down for normal speed"
     // -------------------------------------------------------------------------
 
-    private static TextView ensureTopToast(Activity activity) {
+    private static TextView ensureTopPill(Activity activity) {
         View decor = activity.getWindow().getDecorView();
         if (!(decor instanceof ViewGroup root)) {
             return null;
         }
-        TextView toast = topToastRef.get();
-        if (toast != null && toast.getParent() == root) {
-            return toast;
+        TextView pill = topPillRef.get();
+        if (pill != null && pill.getParent() == root) {
+            return pill;
         }
 
-        toast = new TextView(activity);
-        toast.setTextColor(Color.WHITE);
-        toast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        toast.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        toast.setGravity(Gravity.CENTER);
-        toast.setSingleLine(true);
-        toast.setPadding(dp(activity, 18), dp(activity, 11), dp(activity, 18), dp(activity, 11));
-        toast.setClickable(false);
-        toast.setFocusable(false);
-        toast.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        toast.setElevation(dp(activity, 12));
-        toast.setVisibility(View.GONE);
+        pill = new TextView(activity);
+        pill.setTextColor(Color.WHITE);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pill.setGravity(Gravity.CENTER);
+        pill.setSingleLine(true);
+        pill.setPadding(dp(activity, 18), dp(activity, 10), dp(activity, 18), dp(activity, 10));
+        pill.setClickable(false);
+        pill.setFocusable(false);
+        pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        pill.setElevation(dp(activity, 14));
+        pill.setVisibility(View.GONE);
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(0x99202020);
-        bg.setCornerRadius(dpFloat(activity, 10f));
-        toast.setBackground(bg);
+        bg.setColor(0x9E1F1F1F);
+        bg.setCornerRadius(dpF(activity, 10f));
+        pill.setBackground(bg);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -516,26 +571,26 @@ public final class ShortsSpeedPlayExtension {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL
         );
         lp.topMargin = dp(activity, 64);
-        root.addView(toast, lp);
-        topToastRef = new WeakReference<>(toast);
-        return toast;
+        root.addView(pill, lp);
+        topPillRef = new WeakReference<>(pill);
+        return pill;
     }
 
-    private static void showTopToast(Activity activity, String message, long autoHideMs) {
+    private static void showTopPill(Activity activity, String text, long autoHideMs) {
         try {
-            MAIN_HANDLER.removeCallbacks(AUTO_HIDE_TOP_TOAST_RUNNABLE);
-            TextView toast = ensureTopToast(activity);
-            if (toast == null) {
+            MAIN.removeCallbacks(HIDE_TOP_PILL);
+            TextView pill = ensureTopPill(activity);
+            if (pill == null) {
                 return;
             }
-            toast.setText(message);
-            toast.bringToFront();
+            pill.setText(text);
+            pill.bringToFront();
 
-            toast.animate().cancel();
-            if (toast.getVisibility() != View.VISIBLE || toast.getAlpha() < 0.99f) {
-                toast.setVisibility(View.VISIBLE);
-                toast.setAlpha(0f);
-                toast.animate()
+            pill.animate().cancel();
+            if (pill.getVisibility() != View.VISIBLE || pill.getAlpha() < 0.99f) {
+                pill.setVisibility(View.VISIBLE);
+                pill.setAlpha(0f);
+                pill.animate()
                         .alpha(1f)
                         .setDuration(140L)
                         .setInterpolator(new DecelerateInterpolator())
@@ -543,32 +598,32 @@ public final class ShortsSpeedPlayExtension {
             }
 
             if (autoHideMs > 0L) {
-                MAIN_HANDLER.postDelayed(AUTO_HIDE_TOP_TOAST_RUNNABLE, autoHideMs);
+                MAIN.postDelayed(HIDE_TOP_PILL, autoHideMs);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private static void hideTopToast() {
-        MAIN_HANDLER.removeCallbacks(AUTO_HIDE_TOP_TOAST_RUNNABLE);
-        TextView toast = topToastRef.get();
-        if (toast == null) {
+    private static void fadeOutTopPill() {
+        MAIN.removeCallbacks(HIDE_TOP_PILL);
+        TextView pill = topPillRef.get();
+        if (pill == null || pill.getVisibility() == View.GONE) {
             return;
         }
-        toast.animate().cancel();
-        toast.animate()
+        pill.animate().cancel();
+        pill.animate()
                 .alpha(0f)
                 .setDuration(180L)
-                .withEndAction(() -> toast.setVisibility(View.GONE))
+                .withEndAction(() -> pill.setVisibility(View.GONE))
                 .start();
     }
 
-    private static LinearLayout ensureBottomHint(Activity activity) {
+    private static LinearLayout ensureBottomRow(Activity activity) {
         View decor = activity.getWindow().getDecorView();
         if (!(decor instanceof ViewGroup root)) {
             return null;
         }
-        LinearLayout row = bottomHintRef.get();
+        LinearLayout row = bottomRowRef.get();
         if (row != null && row.getParent() == root) {
             return row;
         }
@@ -577,21 +632,21 @@ public final class ShortsSpeedPlayExtension {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8));
-        row.setElevation(dp(activity, 12));
+        row.setElevation(dp(activity, 14));
         row.setVisibility(View.GONE);
 
-        ImageView lockIcon = new ImageView(activity);
-        PadlockDrawable drawable = new PadlockDrawable(Color.WHITE, true, dpFloat(activity, 1.4f));
-        lockIcon.setImageDrawable(drawable);
+        ImageView icon = new ImageView(activity);
+        PadlockDrawable padlock = new PadlockDrawable(Color.WHITE, true, dpF(activity, 1.4f));
+        icon.setImageDrawable(padlock);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(activity, 13), dp(activity, 13));
         iconLp.rightMargin = dp(activity, 6);
-        row.addView(lockIcon, iconLp);
+        row.addView(icon, iconLp);
 
         TextView text = new TextView(activity);
         text.setTextColor(Color.WHITE);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        text.setShadowLayer(dpFloat(activity, 5f), 0f, dpFloat(activity, 1f), 0xCC000000);
+        text.setShadowLayer(dpF(activity, 5f), 0f, dpF(activity, 1f), 0xCC000000);
         text.setSingleLine(true);
         row.addView(text, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -606,62 +661,67 @@ public final class ShortsSpeedPlayExtension {
         lp.bottomMargin = dp(activity, 86);
         root.addView(row, lp);
 
-        bottomHintRef = new WeakReference<>(row);
-        bottomLockIconRef = new WeakReference<>(lockIcon);
-        bottomLockDrawableRef = new WeakReference<>(drawable);
-        bottomHintTextRef = new WeakReference<>(text);
+        bottomRowRef = new WeakReference<>(row);
+        bottomLockRef = new WeakReference<>(padlock);
+        bottomTextRef = new WeakReference<>(text);
         return row;
     }
 
     private static void showBottomHint(
             Activity activity,
-            boolean lockedIcon,
+            boolean closedLock,
             String message,
-            float targetAlpha,
-            boolean clickableToUnlock
+            float alpha,
+            boolean emphasize,
+            boolean tapToUnlock
     ) {
         try {
-            LinearLayout row = ensureBottomHint(activity);
+            LinearLayout row = ensureBottomRow(activity);
             if (row == null) {
                 return;
             }
-            PadlockDrawable drawable = bottomLockDrawableRef.get();
-            TextView text = bottomHintTextRef.get();
-            if (drawable != null) {
-                drawable.setLocked(lockedIcon);
+            PadlockDrawable padlock = bottomLockRef.get();
+            TextView text = bottomTextRef.get();
+            if (padlock != null) {
+                padlock.setLocked(closedLock);
             }
             if (text != null) {
                 text.setText(message);
             }
 
-            if (clickableToUnlock) {
+            if (tapToUnlock) {
                 row.setClickable(true);
                 row.setFocusable(true);
-                row.setOnClickListener(v -> unlockAndReset(true));
+                row.setOnClickListener(v -> forceReset(true));
             } else {
                 row.setClickable(false);
                 row.setFocusable(false);
                 row.setOnClickListener(null);
             }
 
+            float scale = emphasize ? 1.05f : 1.0f;
             row.bringToFront();
             row.animate().cancel();
             if (row.getVisibility() != View.VISIBLE) {
                 row.setVisibility(View.VISIBLE);
                 row.setAlpha(0f);
+                row.setScaleX(1f);
+                row.setScaleY(1f);
             }
             row.animate()
-                    .alpha(targetAlpha)
-                    .setDuration(140L)
+                    .alpha(alpha)
+                    .scaleX(scale)
+                    .scaleY(scale)
+                    .setDuration(120L)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         } catch (Throwable ignored) {
         }
     }
 
-    private static void hideBottomHint() {
-        LinearLayout row = bottomHintRef.get();
-        if (row == null) {
+    private static void fadeOutBottomHint() {
+        LinearLayout row = bottomRowRef.get();
+        if (row == null || row.getVisibility() == View.GONE) {
             return;
         }
         row.setClickable(false);
@@ -670,6 +730,8 @@ public final class ShortsSpeedPlayExtension {
         row.animate().cancel();
         row.animate()
                 .alpha(0f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .setDuration(160L)
                 .withEndAction(() -> row.setVisibility(View.GONE))
                 .start();
@@ -679,15 +741,14 @@ public final class ShortsSpeedPlayExtension {
         if (Math.abs(speed - Math.round(speed)) < 0.01f) {
             return Math.round(speed) + "x";
         }
-        return String.format(Locale.US, "%.2fx", speed)
-                .replaceAll("0+x$", "x");
+        return String.format(Locale.US, "%.2fx", speed).replaceAll("0+x$", "x");
     }
 
     private static int dp(Activity activity, int value) {
-        return Math.round(dpFloat(activity, value));
+        return Math.round(dpF(activity, value));
     }
 
-    private static float dpFloat(Activity activity, float value) {
+    private static float dpF(Activity activity, float value) {
         return TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
                 value,
@@ -695,13 +756,24 @@ public final class ShortsSpeedPlayExtension {
         );
     }
 
+    private static boolean inEdgeZone(View decor, float rawX, float rawY) {
+        int w = decor.getWidth();
+        int h = decor.getHeight();
+        if (w <= 0 || h <= 0) {
+            return false;
+        }
+        boolean sideEdge = rawX <= w * EDGE_FRACTION || rawX >= w * (1f - EDGE_FRACTION);
+        boolean verticalBody = rawY >= h * TOP_EXCLUDE_FRACTION && rawY <= h * BOTTOM_EXCLUDE_FRACTION;
+        return sideEdge && verticalBody;
+    }
+
     // -------------------------------------------------------------------------
-    // Crisp Anti-Aliased Vector Padlock Icon (matches Instagram bottom hint)
+    // Crisp Anti-Aliased Vector Padlock Icon
     // -------------------------------------------------------------------------
 
     private static final class PadlockDrawable extends Drawable {
-        private final Paint bodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint shacklePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shackle = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF bodyRect = new RectF();
         private final RectF shackleRect = new RectF();
         private boolean locked;
@@ -709,13 +781,13 @@ public final class ShortsSpeedPlayExtension {
 
         PadlockDrawable(int color, boolean locked, float strokePx) {
             this.locked = locked;
-            bodyPaint.setColor(color);
-            bodyPaint.setStyle(Paint.Style.FILL);
-            bodyPaint.setShadowLayer(strokePx * 2f, 0f, strokePx * 0.6f, 0xB3000000);
-            shacklePaint.setColor(color);
-            shacklePaint.setStyle(Paint.Style.STROKE);
-            shacklePaint.setStrokeWidth(strokePx);
-            shacklePaint.setStrokeCap(Paint.Cap.ROUND);
+            body.setColor(color);
+            body.setStyle(Paint.Style.FILL);
+            body.setShadowLayer(strokePx * 2f, 0f, strokePx * 0.6f, 0xB3000000);
+            shackle.setColor(color);
+            shackle.setStyle(Paint.Style.STROKE);
+            shackle.setStrokeWidth(strokePx);
+            shackle.setStrokeCap(Paint.Cap.ROUND);
         }
 
         void setLocked(boolean locked) {
@@ -733,29 +805,29 @@ public final class ShortsSpeedPlayExtension {
             float l = b.left;
             float t = b.top;
 
-            bodyPaint.setAlpha(alpha);
-            shacklePaint.setAlpha(alpha);
+            body.setAlpha(alpha);
+            shackle.setAlpha(alpha);
 
             float bw = w * 0.72f;
             float bh = h * 0.48f;
             float bl = l + (w - bw) / 2f;
             float bt = t + h * 0.45f;
             bodyRect.set(bl, bt, bl + bw, bt + bh);
-            canvas.drawRoundRect(bodyRect, w * 0.14f, w * 0.14f, bodyPaint);
+            canvas.drawRoundRect(bodyRect, w * 0.14f, w * 0.14f, body);
 
             float sw = w * 0.42f;
             float sl = l + (w - sw) / 2f;
             float st = locked ? (t + h * 0.14f) : (t + h * 0.05f);
             float sb = st + h * 0.40f;
             shackleRect.set(sl, st, sl + sw, sb);
-            canvas.drawArc(shackleRect, 180f, 180f, false, shacklePaint);
+            canvas.drawArc(shackleRect, 180f, 180f, false, shackle);
 
             float stemTop = st + (sb - st) * 0.5f;
-            canvas.drawLine(sl, stemTop, sl, bt + 1f, shacklePaint);
+            canvas.drawLine(sl, stemTop, sl, bt + 1f, shackle);
             if (locked) {
-                canvas.drawLine(sl + sw, stemTop, sl + sw, bt + 1f, shacklePaint);
+                canvas.drawLine(sl + sw, stemTop, sl + sw, bt + 1f, shackle);
             } else {
-                canvas.drawLine(sl + sw, stemTop, sl + sw, bt - h * 0.12f, shacklePaint);
+                canvas.drawLine(sl + sw, stemTop, sl + sw, bt - h * 0.12f, shackle);
             }
         }
 
@@ -767,8 +839,8 @@ public final class ShortsSpeedPlayExtension {
 
         @Override
         public void setColorFilter(ColorFilter colorFilter) {
-            bodyPaint.setColorFilter(colorFilter);
-            shacklePaint.setColorFilter(colorFilter);
+            body.setColorFilter(colorFilter);
+            shackle.setColorFilter(colorFilter);
             invalidateSelf();
         }
 
@@ -779,15 +851,18 @@ public final class ShortsSpeedPlayExtension {
     }
 
     // -------------------------------------------------------------------------
-    // Window Callback Wrapper
+    // Window.Callback Interceptor
+    //   - NORMAL: hold 220ms on edge -> 2x speed; slide down & release -> LOCKED
+    //   - LOCKED: instant swipe down on edge (OR hold + slide down) -> UNLOCK
+    //             swipe UP stays 100% native so browsing next Short works smoothly
     // -------------------------------------------------------------------------
 
-    private static final class ShortsSpeedWindowCallback implements Window.Callback {
+    private static final class InstagramSpeedCallback implements Window.Callback {
         final Window.Callback wrapped;
         private final WeakReference<Activity> hostRef;
         private final int touchSlop;
 
-        ShortsSpeedWindowCallback(Window.Callback wrapped, Activity activity) {
+        InstagramSpeedCallback(Window.Callback wrapped, Activity activity) {
             this.wrapped = wrapped;
             this.hostRef = new WeakReference<>(activity);
             this.touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
@@ -796,8 +871,8 @@ public final class ShortsSpeedPlayExtension {
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             if (!shortsOpen || !CustomSettingsExtension.isShortsSpeedPlayEnabled()) {
-                if (mode != Mode.NORMAL || holdScheduled) {
-                    unlockAndReset(false);
+                if (state != State.NORMAL || holdTimerArmed || unlockTimerArmed) {
+                    forceReset(false);
                 }
                 return wrapped.dispatchTouchEvent(event);
             }
@@ -806,73 +881,128 @@ public final class ShortsSpeedPlayExtension {
             if (activity == null) {
                 return wrapped.dispatchTouchEvent(event);
             }
+            Window window = activity.getWindow();
+            View decor = window != null ? window.getDecorView() : null;
+            if (decor == null) {
+                return wrapped.dispatchTouchEvent(event);
+            }
 
             int action = event.getActionMasked();
             switch (action) {
                 case MotionEvent.ACTION_DOWN -> {
-                    cancelScheduledHold();
-                    View decor = activity.getWindow().getDecorView();
-                    int width = decor.getWidth();
-                    int height = decor.getHeight();
-                    if (width > 0 && height > 0) {
-                        float x = event.getRawX();
-                        float y = event.getRawY();
-                        boolean inLeftEdge = x <= width * EDGE_FRACTION;
-                        boolean inRightEdge = x >= width * (1f - EDGE_FRACTION);
-                        boolean inPlayArea = y >= height * TOP_EXCLUDE_FRACTION
-                                && y <= height * BOTTOM_EXCLUDE_FRACTION;
+                    cancelTimers();
+                    unlockCandidate = false;
+                    unlockGestureActive = false;
+                    willUnlock = false;
 
-                        if ((inLeftEdge || inRightEdge) && inPlayArea) {
-                            downX = x;
-                            downY = y;
-                            downTime = event.getDownTime();
-                            activePointerId = event.getPointerId(0);
-                            holdScheduled = true;
-                            MAIN_HANDLER.postDelayed(ACTIVATE_HOLD_RUNNABLE, HOLD_DELAY_MS);
+                    float rawX = event.getRawX();
+                    float rawY = event.getRawY();
+                    if (inEdgeZone(decor, rawX, rawY)) {
+                        startX = rawX;
+                        startY = rawY;
+                        startTime = event.getDownTime();
+                        pointerId = event.getPointerId(0);
+
+                        if (state == State.NORMAL) {
+                            holdTimerArmed = true;
+                            MAIN.postDelayed(ENTER_HOLD, HOLD_DELAY_MS);
+                        } else if (state == State.LOCKED) {
+                            unlockCandidate = true;
+                            unlockTimerArmed = true;
+                            MAIN.postDelayed(ENTER_UNLOCK_HOLD, HOLD_DELAY_MS);
                         }
                     }
                     return wrapped.dispatchTouchEvent(event);
                 }
+
                 case MotionEvent.ACTION_MOVE -> {
-                    if (isHoldingMode()) {
-                        handleHoldMove(activity, event.getRawY());
+                    if (state == State.HOLDING) {
+                        updateHoldingSlide(activity, event.getRawY());
                         return true;
                     }
-                    if (holdScheduled) {
-                        int idx = event.findPointerIndex(activePointerId);
+
+                    if (unlockGestureActive) {
+                        updateUnlockSlide(activity, event.getRawY());
+                        return true;
+                    }
+
+                    if (holdTimerArmed) {
+                        int idx = event.findPointerIndex(pointerId);
                         if (idx >= 0) {
-                            float dx = event.getRawX() - downX;
-                            float dy = event.getRawY() - downY;
+                            float dx = event.getRawX() - startX;
+                            float dy = event.getRawY() - startY;
                             if (Math.hypot(dx, dy) > touchSlop) {
-                                cancelScheduledHold();
+                                cancelTimers();
                             }
                         }
+                        return wrapped.dispatchTouchEvent(event);
                     }
+
+                    if (unlockCandidate) {
+                        int idx = event.findPointerIndex(pointerId);
+                        if (idx >= 0) {
+                            float dx = event.getRawX() - startX;
+                            float dy = event.getRawY() - startY;
+                            float absDx = Math.abs(dx);
+                            // Immediate downward swipe on edge while locked -> claim unlock gesture
+                            // BEFORE YouTube Shorts ViewPager scrolls back to the previous Short.
+                            if (dy > touchSlop && dy > absDx * 1.15f) {
+                                claimUnlockGesture(activity, window);
+                                updateUnlockSlide(activity, event.getRawY());
+                                return true;
+                            }
+                            // Upward swipe or horizontal swipe -> let YouTube handle it normally.
+                            if (dy < -touchSlop && Math.abs(dy) > absDx * 1.15f
+                                    || absDx > touchSlop * 1.5f) {
+                                unlockCandidate = false;
+                                cancelTimers();
+                            }
+                        }
+                        return wrapped.dispatchTouchEvent(event);
+                    }
+
                     return wrapped.dispatchTouchEvent(event);
                 }
+
                 case MotionEvent.ACTION_POINTER_DOWN -> {
-                    cancelScheduledHold();
-                    if (isHoldingMode()) {
-                        finishHold(false);
+                    cancelTimers();
+                    if (state == State.HOLDING) {
+                        completeHolding(false);
+                    } else if (unlockGestureActive) {
+                        completeUnlock(false);
                     }
+                    unlockCandidate = false;
                     return wrapped.dispatchTouchEvent(event);
                 }
+
                 case MotionEvent.ACTION_UP -> {
-                    boolean wasHolding = isHoldingMode();
-                    finishHold(true);
-                    if (wasHolding) {
+                    if (state == State.HOLDING) {
+                        completeHolding(true);
                         return true;
                     }
+                    if (unlockGestureActive) {
+                        completeUnlock(true);
+                        return true;
+                    }
+                    cancelTimers();
+                    unlockCandidate = false;
                     return wrapped.dispatchTouchEvent(event);
                 }
+
                 case MotionEvent.ACTION_CANCEL -> {
-                    boolean wasHolding = isHoldingMode();
-                    finishHold(false);
-                    if (wasHolding) {
+                    if (state == State.HOLDING) {
+                        completeHolding(false);
                         return true;
                     }
+                    if (unlockGestureActive) {
+                        completeUnlock(false);
+                        return true;
+                    }
+                    cancelTimers();
+                    unlockCandidate = false;
                     return wrapped.dispatchTouchEvent(event);
                 }
+
                 default -> {
                     return wrapped.dispatchTouchEvent(event);
                 }
@@ -941,8 +1071,14 @@ public final class ShortsSpeedPlayExtension {
 
         @Override
         public void onWindowFocusChanged(boolean hasFocus) {
-            if (!hasFocus && (isHoldingMode() || holdScheduled)) {
-                finishHold(false);
+            if (!hasFocus) {
+                if (state == State.HOLDING) {
+                    completeHolding(false);
+                } else if (unlockGestureActive) {
+                    completeUnlock(false);
+                } else {
+                    cancelTimers();
+                }
             }
             wrapped.onWindowFocusChanged(hasFocus);
         }
@@ -954,8 +1090,8 @@ public final class ShortsSpeedPlayExtension {
 
         @Override
         public void onDetachedFromWindow() {
-            if (mode != Mode.NORMAL || holdScheduled) {
-                unlockAndReset(false);
+            if (state != State.NORMAL || holdTimerArmed || unlockTimerArmed) {
+                forceReset(false);
             }
             wrapped.onDetachedFromWindow();
         }
