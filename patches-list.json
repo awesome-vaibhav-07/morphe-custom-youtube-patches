@@ -4,70 +4,18 @@
   "patches": [
     {
       "name": "Shorts speed play",
-      "description": "Adds Instagram Reels-style hold-to-speed-up playback on the left or right edge of the YouTube Shorts player.",
-      "default": true,
+      "description": "Adds Instagram Reels-style hold-to-speed-up playback on the left or right edge of the YouTube Shorts player (universal versions).",
+      "default": false,
       "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.google.android.youtube",
-          "name": "YouTube",
-          "description": null,
-          "apkFileType": "APK",
-          "appIconColor": "#FF0033",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "21.35.448",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": null,
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            }
-          ]
-        }
-      ],
+      "compatiblePackages": null,
       "options": []
     },
     {
       "name": "Sleep timer beside quality",
-      "description": "Relocates the sleep timer button from the top bar to immediately beside the quality (FHD) icon in the video player.",
-      "default": true,
+      "description": "Relocates the sleep timer button from the top bar to immediately beside the quality (FHD) icon in the video player (universal versions).",
+      "default": false,
       "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.google.android.youtube",
-          "name": "YouTube",
-          "description": null,
-          "apkFileType": "APK",
-          "appIconColor": "#FF0033",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "21.35.448",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": null,
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            }
-          ]
-        }
-      ],
+      "compatiblePackages": null,
       "options": []
     }
   ]
