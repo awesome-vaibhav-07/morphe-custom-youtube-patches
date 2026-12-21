@@ -14,7 +14,7 @@ group = "app.vaibhav"
 patches {
     about {
         name = "Vaibhav Custom YouTube Patches"
-        description = "Custom Morphe patches: sleep timer beside quality (FHD) icon and Instagram-style speed play in Shorts."
+        description = "Custom Morphe patch: Instagram Reels-style 2x speed play with lock/unlock in YouTube Shorts."
         source = "git@github.com:awesome-vaibhav-07/morphe-custom-youtube-patches.git"
         author = "awesome-vaibhav-07"
         contact = "https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/issues"
