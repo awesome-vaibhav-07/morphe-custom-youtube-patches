@@ -1,3 +1,9 @@
+## [1.1.5](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.4...v1.1.5) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* ensure sleep timer button attaches directly beside quality icon in PlayerOverlayButton ([79f62aa](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/79f62aad1a0b1ee5e1d7e09a68f6d7bafa16e4f8))
+
 ## [1.1.4](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.3...v1.1.4) (2026-12-21)
 
 ### 🐛 Bug Fixes
