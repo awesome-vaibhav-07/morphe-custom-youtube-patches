@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.0.0...v1.1.0) (2026-12-21)
+
+### ✨ New Features
+
+* add Morphe Settings toggles and Instagram-style Shorts lock at 2x speed ([4d80cfd](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/4d80cfd0564cd7c6b2ada7a82c01c05bd8e8e766))
+
 ## 1.0.0 (2026-12-21)
 
 ### ✨ New Features
