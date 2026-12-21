@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T06:44:39",
-  "description": "## [1.1.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.0.0...v1.1.0) (2026-12-21)\n\n### ✨ New Features\n\n* add Morphe Settings toggles and Instagram-style Shorts lock at 2x speed ([4d80cfd](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/4d80cfd0564cd7c6b2ada7a82c01c05bd8e8e766))",
-  "download_url": "https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/download/v1.1.0/patches-1.1.0.mpp",
+  "created_at": "2026-12-21T06:56:10",
+  "description": "## [1.1.1](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.0...v1.1.1) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* bundle sleep timer hooks and icons; redesign Shorts 2x UI to match Instagram Reels ([b7b205e](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/b7b205ede40d991f4f5de3b2623e6fb7835af6a3))",
+  "download_url": "https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/download/v1.1.1/patches-1.1.1.mpp",
   "signature_download_url": "",
-  "version": "1.1.0"
+  "version": "1.1.1"
 }
