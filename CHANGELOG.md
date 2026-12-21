@@ -1,3 +1,13 @@
+## [2.0.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.5...v2.0.0) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* Removed the Sleep timer beside quality patch and its settings/resources. Morphe now includes a built-in rearrangeable Sleep timer button in Overlay buttons settings.
+
+### ✨ New Features
+
+* remove sleep timer beside quality patch ([37be38e](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/37be38e08bf3d7df966c8ac4d1ce7a54ccd733bd))
+
 ## [1.1.5](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.4...v1.1.5) (2026-12-21)
 
 ### 🐛 Bug Fixes

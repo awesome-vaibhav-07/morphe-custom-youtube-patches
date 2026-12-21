@@ -17,11 +17,11 @@ Click the button below or manually add this repository URL in Morphe Manager:
 ## Patches
 
 <!-- PATCHES_START -->
-> **[v1.1.5](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/tag/v1.1.5)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **0 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v2.0.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/tag/v2.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **0 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Universal**](PATCHES.md#universal) | 2 | — | — |
+| 1 | [**Universal**](PATCHES.md#universal) | 1 | — | — |
 <!-- PATCHES_END -->
 
 ## How it works (from DEX analysis)
