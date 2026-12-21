@@ -12,7 +12,7 @@ private const val EXTENSION_CLASS =
 @Suppress("unused")
 val shortsSpeedPlayPatch = patch(
     name = "Shorts speed play",
-    description = "Adds an Instagram Reels-style 2x speed UI (animated arrows + circular slide-to-lock padlock + clickable locked pill) in YouTube Shorts with a Morphe Settings toggle (universal versions).",
+    description = "Adds official Instagram Reels-style 2x speed with slide down to lock and slide down for normal speed in YouTube Shorts (universal versions).",
     default = false
 ) {
     dependsOn(customSettingsHookPatch)
