@@ -25,6 +25,14 @@ internal object PlayerButtonsLayoutLoadFingerprint : Fingerprint(
     )
 )
 
+internal object SleepTimerInitializeTopButtonFingerprint : Fingerprint(
+    definingClass = "Lapp/morphe/extension/youtube/videoplayer/SleepTimerButton;",
+    name = "initializeTopButton",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "V",
+    parameters = listOf("Landroid/view/View;")
+)
+
 /**
  * Matches the method that inflates YouTube's {@code controls_layout_stub} top player controls.
  * Mirrors original Morphe {@code PlayerTopControlsInflateFingerprint}.

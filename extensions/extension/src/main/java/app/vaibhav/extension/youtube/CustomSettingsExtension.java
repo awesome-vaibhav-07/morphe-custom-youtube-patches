@@ -192,6 +192,9 @@ public final class CustomSettingsExtension {
             if (setting != null) {
                 Method save = setting.getClass().getMethod("save", Object.class);
                 save.invoke(setting, Boolean.valueOf(enabled));
+                // Force-flush preferences in case in-memory value matched before persistence.
+                Method saveToPrefs = setting.getClass().getMethod("saveToPreferences");
+                saveToPrefs.invoke(setting);
             }
         } catch (Throwable ignored) {
         }
@@ -209,6 +212,10 @@ public final class CustomSettingsExtension {
 
     private static SharedPreferences getPrefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    static Context resolveAppContext() {
+        return resolveContext();
     }
 
     private static Context resolveContext() {

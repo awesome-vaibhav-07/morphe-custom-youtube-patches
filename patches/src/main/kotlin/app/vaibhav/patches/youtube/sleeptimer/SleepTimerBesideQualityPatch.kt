@@ -10,6 +10,7 @@ import app.vaibhav.patches.youtube.settings.customSettingsHookPatch
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -39,18 +40,30 @@ internal val sleepTimerResourcesPatch = resourcePatch(
     description = "Copies missing sleep timer icon style drawables into the APK."
 ) {
     execute {
-        val loader = SleepTimerBesideQualityExtensionHolder::class.java.classLoader
         for (name in SLEEP_TIMER_DRAWABLES) {
             val target = get("res/drawable/$name")
-            if (target.exists()) {
+            if (target.exists() && target.length() > 0L) {
                 continue
             }
             target.parentFile?.mkdirs()
-            loader.getResourceAsStream("sleeptimerbutton/drawable/$name")?.use { input ->
+            openBundledResource("sleeptimerbutton/drawable/$name")?.use { input ->
                 Files.copy(input, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         }
     }
+}
+
+private fun openBundledResource(path: String): InputStream? {
+    val loaders = listOfNotNull(
+        SleepTimerBesideQualityExtensionHolder::class.java.classLoader,
+        Thread.currentThread().contextClassLoader,
+        ClassLoader.getSystemClassLoader(),
+    )
+    for (loader in loaders) {
+        loader.getResourceAsStream(path)?.let { return it }
+        loader.getResourceAsStream("/$path")?.let { return it }
+    }
+    return null
 }
 
 private object SleepTimerBesideQualityExtensionHolder
@@ -58,7 +71,7 @@ private object SleepTimerBesideQualityExtensionHolder
 @Suppress("unused")
 val sleepTimerBesideQualityPatch = patch(
     name = "Sleep timer beside quality",
-    description = "Installs the full Morphe sleep timer button (hooks + icons if missing), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions).",
+    description = "Installs the full Morphe sleep timer button (hooks + icons + missing-icon fallback), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions).",
     default = false
 ) {
     dependsOn(
@@ -69,27 +82,45 @@ val sleepTimerBesideQualityPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        // 1. Ensure SleepTimerButton.initializeTopButton(view) is hooked into controls_layout_stub inflation.
+        // 1. Guard SleepTimerButton.initializeTopButton against missing icon resources on some devices/versions.
+        SleepTimerInitializeTopButtonFingerprint.methodOrNull?.let { initMethod ->
+            if (!callsMethod(initMethod, EXTENSION_CLASS, "ensureSleepTimerIconFallback")) {
+                initMethod.addInstruction(
+                    0,
+                    "invoke-static { p0 }, $EXTENSION_CLASS->ensureSleepTimerIconFallback(Landroid/view/View;)V"
+                )
+            }
+        }
+
+        // 2. Ensure SleepTimerButton.initializeTopButton(view) is hooked into controls_layout_stub inflation.
         //    Skips cleanly if the original Morphe "Sleep timer button" patch already applied it.
         val topInflateFp = PlayerTopControlsInflateFingerprint
         val topInflateMethod = topInflateFp.methodOrNull
         if (topInflateMethod != null && !callsMethod(topInflateMethod, MORPHE_SLEEP_TIMER_BUTTON, "initializeTopButton")) {
-            val inflatedView = topInflateFp.instructionMatches.last()
-            val register = inflatedView.getInstruction<OneRegisterInstruction>().registerA
-            topInflateMethod.addInstruction(
-                inflatedView.index + 1,
-                "invoke-static { v$register }, $MORPHE_SLEEP_TIMER_BUTTON->initializeTopButton(Landroid/view/View;)V"
-            )
+            val inflatedView = topInflateFp.instructionMatches.lastOrNull()
+            if (inflatedView != null) {
+                val register = inflatedView.getInstruction<OneRegisterInstruction>().registerA
+                topInflateMethod.addInstruction(
+                    inflatedView.index + 1,
+                    "invoke-static { v$register }, $MORPHE_SLEEP_TIMER_BUTTON->initializeTopButton(Landroid/view/View;)V"
+                )
+            }
         }
 
-        // 2. Ensure PlayerSettingsMenu interface and constructor hook are installed so tapping the
-        //    sleep timer button opens YouTube's native sleep timer bottom sheet.
-        val showFp = PlayerSettingsMenuShowFingerprint
-        val showClass = showFp.classDefOrNull
-        if (showClass != null && !showClass.interfaces.contains(MORPHE_PLAYER_SETTINGS_MENU_INTERFACE)) {
+        // 3. Ensure PlayerSettingsMenu interface AND constructor hook are installed together.
+        //    Never inject setPlayerSettingsMenu(p0) unless the class actually implements the interface,
+        //    preventing VerifyError / ClassCastException on mismatched YouTube builds.
+        val showClass = PlayerSettingsMenuShowFingerprint.classDefOrNull
+        var interfaceReady = showClass?.interfaces?.contains(MORPHE_PLAYER_SETTINGS_MENU_INTERFACE) == true
+
+        if (showClass != null && !interfaceReady && showClass.methods.none { it.name == "patch_getMenus" }) {
             val mergeMethod = PlayerSettingsMenuMergeFingerprint.methodOrNull
-            if (mergeMethod != null) {
-                val menuType = mergeMethod.returnType
+            val menuType = mergeMethod?.returnType
+            if (menuType != null &&
+                menuType.startsWith("L") &&
+                menuType != "Ljava/lang/Object;" &&
+                menuType != "Ljava/lang/String;"
+            ) {
                 val menuFields = showClass.fields.filter { it.type == menuType }
                 if (menuFields.isNotEmpty()) {
                     showClass.addPatchInterface(
@@ -108,29 +139,42 @@ val sleepTimerBesideQualityPatch = patch(
                             return-object v0
                         """
                     )
+                    interfaceReady = true
                 }
             }
         }
 
-        val ctorFp = PlayerSettingsMenuConstructorFingerprint
-        val ctorMethod = ctorFp.methodOrNull
-        if (ctorMethod != null && !callsMethod(ctorMethod, MORPHE_SLEEP_TIMER_BUTTON, "setPlayerSettingsMenu")) {
-            ctorMethod.addInstruction(
-                ctorFp.instructionMatches.first().index + 1,
-                "invoke-static { p0 }, $MORPHE_SLEEP_TIMER_BUTTON->" +
-                    "setPlayerSettingsMenu($MORPHE_PLAYER_SETTINGS_MENU_INTERFACE)V"
+        if (interfaceReady && showClass != null) {
+            val ctorFp = PlayerSettingsMenuConstructorFingerprint
+            val ctorMethod = ctorFp.methodOrNull
+            val ctorClass = ctorFp.classDefOrNull
+            val objInit = ctorFp.instructionMatches.firstOrNull()
+            if (ctorMethod != null &&
+                ctorClass?.type == showClass.type &&
+                objInit != null &&
+                !callsMethod(ctorMethod, MORPHE_SLEEP_TIMER_BUTTON, "setPlayerSettingsMenu")
+            ) {
+                ctorMethod.addInstruction(
+                    objInit.index + 1,
+                    "invoke-static { p0 }, $MORPHE_SLEEP_TIMER_BUTTON->" +
+                        "setPlayerSettingsMenu($MORPHE_PLAYER_SETTINGS_MENU_INTERFACE)V"
+                )
+            }
+        }
+
+        // 4. Relocate SLEEP_TIMER immediately to the left of VIDEO_QUALITY (FHD) in the bottom overlay bar.
+        val loadFp = PlayerButtonsLayoutLoadFingerprint
+        val loadMethod = loadFp.methodOrNull
+        val returnMatch = loadFp.instructionMatches.lastOrNull()
+        if (loadMethod != null && returnMatch != null) {
+            val register = returnMatch.getInstruction<OneRegisterInstruction>().registerA
+            loadMethod.addInstruction(
+                returnMatch.index,
+                "invoke-static { v$register }, $EXTENSION_CLASS->relocateSleepTimer(Ljava/lang/Object;)V"
             )
         }
 
-        // 3. Relocate SLEEP_TIMER immediately to the left of VIDEO_QUALITY (FHD) in the bottom overlay bar.
-        val returnMatch = PlayerButtonsLayoutLoadFingerprint.instructionMatches.last()
-        val register = returnMatch.getInstruction<OneRegisterInstruction>().registerA
-        PlayerButtonsLayoutLoadFingerprint.method.addInstruction(
-            returnMatch.index,
-            "invoke-static { v$register }, $EXTENSION_CLASS->relocateSleepTimer(Ljava/lang/Object;)V"
-        )
-
-        // 4. Mark this patch active immediately when Morphe Settings initializes (even before playing a video).
+        // 5. Mark this patch active immediately when Morphe Settings initializes (even before playing a video).
         YouTubePreferenceFragmentInitializeFingerprint.method.addInstruction(
             0,
             "invoke-static {}, $CUSTOM_SETTINGS_EXTENSION_CLASS->markSleepTimerPatchIncluded()V"
