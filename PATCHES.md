@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.1** (`main`) · **2 patches** across **0 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.2** (`main`) · **2 patches** across **0 apps** · back to [README](README.md)
 
 ---
 
@@ -8,5 +8,5 @@
 
 | Patch | Details |
 |---|---|
-| **Shorts speed play** | Adds an Instagram Reels-style 2x speed UI (animated arrows + circular slide-to-lock padlock + clickable locked pill) in YouTube Shorts with a Morphe Settings toggle (universal versions). |
+| **Shorts speed play** | Adds official Instagram Reels-style 2x speed with slide down to lock and slide down for normal speed in YouTube Shorts (universal versions). |
 | **Sleep timer beside quality** | Installs the full Morphe sleep timer button (hooks + icons if missing), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions). |

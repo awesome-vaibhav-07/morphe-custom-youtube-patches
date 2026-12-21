@@ -1,3 +1,9 @@
+## [1.1.2](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.1...v1.1.2) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* fix Shorts 2x unlock flow and match official Instagram Reels UI ([8446ff7](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/8446ff71f16477c34d569dab9d15fdff885424b4))
+
 ## [1.1.1](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.0...v1.1.1) (2026-12-21)
 
 ### 🐛 Bug Fixes

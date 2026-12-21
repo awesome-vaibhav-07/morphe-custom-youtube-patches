@@ -17,7 +17,7 @@ Click the button below or manually add this repository URL in Morphe Manager:
 ## Patches
 
 <!-- PATCHES_START -->
-> **[v1.1.1](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/tag/v1.1.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **0 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.1.2](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/tag/v1.1.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **0 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
