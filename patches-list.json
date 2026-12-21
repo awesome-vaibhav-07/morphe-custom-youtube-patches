@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "patches": [
     {
       "name": "Shorts speed play",
@@ -12,7 +12,7 @@
     },
     {
       "name": "Sleep timer beside quality",
-      "description": "Installs the full Morphe sleep timer button (hooks + icons if missing), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions).",
+      "description": "Installs the full Morphe sleep timer button (hooks + icons + missing-icon fallback), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions).",
       "default": false,
       "category": null,
       "compatiblePackages": null,

@@ -1,3 +1,9 @@
+## [1.1.4](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.3...v1.1.4) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* harden sleep timer hooks, icon fallback, resource loading, and preference persistence ([0bbef1b](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/0bbef1ba6d19fc778f87f103e856bea52a6e0108))
+
 ## [1.1.3](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.2...v1.1.3) (2026-12-21)
 
 ### 🐛 Bug Fixes
