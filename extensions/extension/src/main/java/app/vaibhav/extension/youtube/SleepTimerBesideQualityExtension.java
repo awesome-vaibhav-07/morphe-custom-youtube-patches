@@ -27,6 +27,9 @@ public final class SleepTimerBesideQualityExtension {
         if (layout == null) {
             return;
         }
+        if (!CustomSettingsExtension.isSleepTimerRelocateEnabled()) {
+            return;
+        }
         try {
             Class<? extends Enum> buttonEnum =
                     (Class<? extends Enum>) Class.forName(PLAYER_BUTTON_CLASS);
