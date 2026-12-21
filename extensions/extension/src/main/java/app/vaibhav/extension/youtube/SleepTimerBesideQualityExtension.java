@@ -1,11 +1,15 @@
 package app.vaibhav.extension.youtube;
 
 import android.content.Context;
+import android.util.Log;
 import android.view.View;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Ensures the Morphe Sleep Timer button always has a valid drawable icon on every device/version
@@ -14,10 +18,17 @@ import java.util.Map;
 @SuppressWarnings("unused")
 public final class SleepTimerBesideQualityExtension {
 
+    private static final String TAG = "MorpheSleepTimer";
     private static final String PLAYER_BUTTON_CLASS =
             "app.morphe.extension.youtube.videoplayer.PlayerButton";
+    private static final String PLAYER_BUTTONS_LAYOUT_CLASS =
+            "app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout";
     private static final String PLAYER_ICONS_CLASS =
             "app.morphe.extension.youtube.videoplayer.PlayerIcons";
+    private static final String PLAYER_OVERLAY_BUTTON_CLASS =
+            "app.morphe.extension.youtube.videoplayer.PlayerOverlayButton";
+    private static final String SLEEP_TIMER_BUTTON_CLASS =
+            "app.morphe.extension.youtube.videoplayer.SleepTimerButton";
     private static final String SLEEP_TIMER_ENUM = "SLEEP_TIMER";
     private static final String VIDEO_QUALITY_ENUM = "VIDEO_QUALITY";
 
@@ -120,9 +131,151 @@ public final class SleepTimerBesideQualityExtension {
             // so moving SLEEP_TIMER before VIDEO_QUALITY positions it immediately to the left of FHD.
             Method moveMethod = layout.getClass().getMethod("move", buttonEnum, boolean.class, buttonEnum);
             moveMethod.invoke(layout, sleepTimer, false, videoQuality);
-        } catch (Throwable ignored) {
-            // Safe no-op if a different Morphe extension version lacks PlayerButtonsLayout/SLEEP_TIMER.
+        } catch (Throwable t) {
+            Log.w(TAG, "relocateSleepTimer failed", t);
         }
+    }
+
+    /**
+     * Injection point called inside {@code PlayerOverlayButton.initializeButton(View)} right before
+     * it returns. Guarantees the sleep timer button is attached directly beside the quality (FHD)
+     * icon even when {@code PlayerTopButtons.takeBottomButtons()} misses it (e.g. layout hierarchy
+     * changes, {@code findControls()} returning null, or {@code Lnzs.D()} running after {@code Loaj.a()}).
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void initializeBottomButton(View sourceButton) {
+        if (sourceButton == null || !CustomSettingsExtension.isSleepTimerRelocateEnabled()) {
+            return;
+        }
+        if (!CustomSettingsExtension.isMorpheSleepTimerButtonEnabled()) {
+            return;
+        }
+        Context context = sourceButton.getContext();
+        if (context == null) {
+            return;
+        }
+        try {
+            Class<? extends Enum> buttonEnum =
+                    (Class<? extends Enum>) Class.forName(PLAYER_BUTTON_CLASS);
+            Enum<?> sleepTimer = Enum.valueOf(buttonEnum, SLEEP_TIMER_ENUM);
+
+            Class<?> overlayClass = Class.forName(PLAYER_OVERLAY_BUTTON_CLASS);
+
+            // Avoid adding a duplicate if PlayerTopButtons.takeBottomButtons() already placed it.
+            if (isControllerRegistered(overlayClass, sourceButton, sleepTimer)) {
+                return;
+            }
+
+            // Ensure layout marks SLEEP_TIMER as bottom (before VIDEO_QUALITY) so placeButton()
+            // does not bounce it back to the top bar.
+            ensureCurrentLayoutRelocated(buttonEnum, sleepTimer);
+
+            // Guarantee a valid drawable icon name before calling addButton().
+            ensureSleepTimerIconFallback(sourceButton);
+            String iconName = resolveSleepTimerIconName(buttonEnum, sleepTimer, context);
+            if (iconName == null) {
+                Log.w(TAG, "initializeBottomButton skipped: no sleep timer drawable found");
+                return;
+            }
+
+            Class<?> sleepTimerButtonClass = Class.forName(SLEEP_TIMER_BUTTON_CLASS);
+            Method openSleepTimer = sleepTimerButtonClass.getDeclaredMethod("openSleepTimer");
+            openSleepTimer.setAccessible(true);
+
+            BooleanSupplier isEnabled = CustomSettingsExtension::isMorpheSleepTimerButtonEnabled;
+            View.OnClickListener onClick = v -> {
+                try {
+                    openSleepTimer.invoke(null);
+                } catch (Throwable t) {
+                    Log.w(TAG, "openSleepTimer failed", t);
+                }
+            };
+
+            Method addButton = overlayClass.getMethod(
+                    "addButton",
+                    View.class,
+                    buttonEnum,
+                    String.class,
+                    BooleanSupplier.class,
+                    View.OnClickListener.class,
+                    View.OnLongClickListener.class
+            );
+            addButton.invoke(null, sourceButton, sleepTimer, iconName, isEnabled, onClick, null);
+        } catch (Throwable t) {
+            Log.w(TAG, "initializeBottomButton failed", t);
+        }
+    }
+
+    private static boolean isControllerRegistered(
+            Class<?> overlayClass,
+            View sourceButton,
+            Enum<?> targetId
+    ) {
+        try {
+            Field controllersField = overlayClass.getDeclaredField("buttonControllers");
+            controllersField.setAccessible(true);
+            Object listObj = controllersField.get(null);
+            if (!(listObj instanceof List<?> controllers)) {
+                return false;
+            }
+            for (Object controller : controllers) {
+                if (controller == null) {
+                    continue;
+                }
+                Class<?> ctrlClass = controller.getClass();
+                Field idField = ctrlClass.getDeclaredField("id");
+                idField.setAccessible(true);
+                if (!targetId.equals(idField.get(controller))) {
+                    continue;
+                }
+                Field sourceRefField = ctrlClass.getDeclaredField("sourceRef");
+                sourceRefField.setAccessible(true);
+                Object refObj = sourceRefField.get(controller);
+                if (refObj instanceof WeakReference<?> ref && ref.get() == sourceButton) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "isControllerRegistered check failed", t);
+        }
+        return false;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void ensureCurrentLayoutRelocated(Class<? extends Enum> buttonEnum, Enum<?> sleepTimer) {
+        try {
+            Class<?> layoutClass = Class.forName(PLAYER_BUTTONS_LAYOUT_CLASS);
+            Field currentField = layoutClass.getDeclaredField("CURRENT");
+            currentField.setAccessible(true);
+            Object current = currentField.get(null);
+            if (current == null) {
+                return;
+            }
+            Method isTop = layoutClass.getMethod("isTop", buttonEnum);
+            Object topResult = isTop.invoke(current, sleepTimer);
+            if (Boolean.TRUE.equals(topResult)) {
+                Enum<?> videoQuality = Enum.valueOf(buttonEnum, VIDEO_QUALITY_ENUM);
+                Method moveMethod = layoutClass.getMethod("move", buttonEnum, boolean.class, buttonEnum);
+                moveMethod.invoke(current, sleepTimer, false, videoQuality);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String resolveSleepTimerIconName(
+            Class<?> buttonEnum,
+            Enum<?> sleepTimer,
+            Context context
+    ) {
+        try {
+            Method getIconName = buttonEnum.getMethod("getIconName");
+            Object resolvedObj = getIconName.invoke(sleepTimer);
+            if (resolvedObj instanceof String s && drawableExists(context, s)) {
+                return s;
+            }
+        } catch (Throwable ignored) {
+        }
+        return findFirstExistingDrawable(context);
     }
 
     private static String findFirstExistingDrawable(Context context) {

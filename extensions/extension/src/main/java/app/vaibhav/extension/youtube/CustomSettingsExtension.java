@@ -192,12 +192,38 @@ public final class CustomSettingsExtension {
             if (setting != null) {
                 Method save = setting.getClass().getMethod("save", Object.class);
                 save.invoke(setting, Boolean.valueOf(enabled));
-                // Force-flush preferences in case in-memory value matched before persistence.
-                Method saveToPrefs = setting.getClass().getMethod("saveToPreferences");
-                saveToPrefs.invoke(setting);
+                // Force-flush preferences when enabled in case in-memory value matched before persistence.
+                if (enabled) {
+                    Method saveToPrefs = setting.getClass().getMethod("saveToPreferences");
+                    saveToPrefs.invoke(setting);
+                }
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    static boolean isMorpheSleepTimerButtonEnabled() {
+        try {
+            Object setting = getMorpheSleepTimerSetting();
+            if (setting != null) {
+                try {
+                    Method isAvailable = setting.getClass().getMethod("isAvailable");
+                    Object avail = isAvailable.invoke(setting);
+                    if (avail instanceof Boolean b && !b) {
+                        return false;
+                    }
+                } catch (Throwable ignored) {
+                }
+                Method get = setting.getClass().getMethod("get");
+                Object value = get.invoke(setting);
+                if (value instanceof Boolean b) {
+                    return b;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        Context ctx = resolveContext();
+        return ctx != null && getPrefs(ctx).getBoolean(KEY_SLEEP_TIMER_ENABLE, false);
     }
 
     private static Object getMorpheSleepTimerSetting() {

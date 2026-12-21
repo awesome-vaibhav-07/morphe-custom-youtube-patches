@@ -70,6 +70,22 @@ internal object PlayerSettingsMenuMergeFingerprint : Fingerprint(
 )
 
 /**
+ * Matches {@code PlayerOverlayButton.initializeButton(View)} so we can attach the sleep timer
+ * button directly beside the quality (FHD) icon even when {@code PlayerTopButtons.takeBottomButtons}
+ * misses it (e.g. layout hierarchy or initialization-order changes on newer YouTube versions).
+ */
+internal object PlayerOverlayButtonInitializeFingerprint : Fingerprint(
+    definingClass = "Lapp/morphe/extension/youtube/videoplayer/PlayerOverlayButton;",
+    name = "initializeButton",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "V",
+    parameters = listOf("Landroid/view/View;"),
+    filters = listOf(
+        opcode(Opcode.RETURN_VOID)
+    )
+)
+
+/**
  * Matches the constructor of the player settings menu host class.
  * Mirrors original Morphe {@code PlayerSettingsMenuConstructorFingerprint}.
  */

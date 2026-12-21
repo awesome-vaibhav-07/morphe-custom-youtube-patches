@@ -166,11 +166,29 @@ val sleepTimerBesideQualityPatch = patch(
         val loadFp = PlayerButtonsLayoutLoadFingerprint
         val loadMethod = loadFp.methodOrNull
         val returnMatch = loadFp.instructionMatches.lastOrNull()
-        if (loadMethod != null && returnMatch != null) {
+        if (loadMethod != null && returnMatch != null &&
+            !callsMethod(loadMethod, EXTENSION_CLASS, "relocateSleepTimer")
+        ) {
             val register = returnMatch.getInstruction<OneRegisterInstruction>().registerA
             loadMethod.addInstruction(
                 returnMatch.index,
                 "invoke-static { v$register }, $EXTENSION_CLASS->relocateSleepTimer(Ljava/lang/Object;)V"
+            )
+        }
+
+        // 4b. Directly ensure SLEEP_TIMER is added beside VIDEO_QUALITY (FHD) inside
+        //     PlayerOverlayButton.initializeButton(View) (before its first return-void, inside the try block).
+        //     Prevents the button from vanishing if PlayerTopButtons.findControls() returns null,
+        //     PlayerTopButtons.Row fails to inflate, or Lnzs.D() runs after Loaj.a().
+        val overlayInitFp = PlayerOverlayButtonInitializeFingerprint
+        val overlayInitMethod = overlayInitFp.methodOrNull
+        val firstReturnVoid = overlayInitFp.instructionMatches.firstOrNull()
+        if (overlayInitMethod != null && firstReturnVoid != null &&
+            !callsMethod(overlayInitMethod, EXTENSION_CLASS, "initializeBottomButton")
+        ) {
+            overlayInitMethod.addInstruction(
+                firstReturnVoid.index,
+                "invoke-static { p0 }, $EXTENSION_CLASS->initializeBottomButton(Landroid/view/View;)V"
             )
         }
 
