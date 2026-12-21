@@ -17,10 +17,11 @@ Click the button below or manually add this repository URL in Morphe Manager:
 ## Patches
 
 <!-- PATCHES_START -->
-| Patch | Description | Target |
-| --- | --- | --- |
-| **Sleep timer beside quality** | Relocates the sleep timer button from the top bar to immediately beside the quality (FHD) icon in the video player. | `com.google.android.youtube` (tested against Morphe-patched `21.35.448` DEX layout) |
-| **Shorts speed play** | Adds Instagram Reels-style hold-to-speed-up playback on the left or right edge of the YouTube Shorts player. | `com.google.android.youtube` (tested against Morphe-patched `21.35.448` DEX layout) |
+> **[v1.0.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **0 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Universal**](PATCHES.md#universal) | 2 | — | — |
 <!-- PATCHES_END -->
 
 ## How it works (from DEX analysis)

@@ -1,0 +1,6 @@
+## 1.0.0 (2026-12-21)
+
+### ✨ New Features
+
+* add sleep timer beside quality and Shorts speed play patches ([450ba96](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/450ba964f60bc731a6ba34cb17fb1e1199372207))
+* make patches universal and restore gradlew executable permission ([5d0bcf8](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/5d0bcf85635bbec8722446b45e9e14b0c4ec312f))
