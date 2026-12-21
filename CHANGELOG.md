@@ -1,3 +1,9 @@
+## [1.1.1](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.0...v1.1.1) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* bundle sleep timer hooks and icons; redesign Shorts 2x UI to match Instagram Reels ([b7b205e](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/b7b205ede40d991f4f5de3b2623e6fb7835af6a3))
+
 ## [1.1.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.0.0...v1.1.0) (2026-12-21)
 
 ### ✨ New Features

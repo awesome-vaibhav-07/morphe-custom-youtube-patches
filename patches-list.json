@@ -1,10 +1,10 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "patches": [
     {
       "name": "Shorts speed play",
-      "description": "Adds Instagram Reels-style hold-to-2x speed with slide-to-lock in the YouTube Shorts player, plus a Morphe Settings toggle (universal versions).",
+      "description": "Adds an Instagram Reels-style 2x speed UI (animated arrows + circular slide-to-lock padlock + clickable locked pill) in YouTube Shorts with a Morphe Settings toggle (universal versions).",
       "default": false,
       "category": null,
       "compatiblePackages": null,
@@ -12,7 +12,7 @@
     },
     {
       "name": "Sleep timer beside quality",
-      "description": "Adds a Morphe Settings toggle for the sleep timer button and relocates it beside the quality (FHD) icon in the video player (universal versions).",
+      "description": "Installs the full Morphe sleep timer button (hooks + icons if missing), adds Morphe Settings toggles, and relocates it beside the quality (FHD) icon (universal versions).",
       "default": false,
       "category": null,
       "compatiblePackages": null,
