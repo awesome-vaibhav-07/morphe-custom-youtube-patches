@@ -1,3 +1,9 @@
+## [1.1.3](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.2...v1.1.3) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* rewrite Shorts 2x speed controller from scratch for Instagram-style swipe-down unlock ([66c34f7](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/66c34f7da6aa844fc4b24f290b1738b6861c8ce1))
+
 ## [1.1.2](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.1...v1.1.2) (2026-12-21)
 
 ### 🐛 Bug Fixes
