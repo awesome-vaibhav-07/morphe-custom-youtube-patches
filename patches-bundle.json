@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T10:25:41",
-  "description": "## [1.1.5](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.4...v1.1.5) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* ensure sleep timer button attaches directly beside quality icon in PlayerOverlayButton ([79f62aa](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/79f62aad1a0b1ee5e1d7e09a68f6d7bafa16e4f8))",
-  "download_url": "https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/download/v1.1.5/patches-1.1.5.mpp",
+  "created_at": "2026-12-21T14:13:18",
+  "description": "## [2.0.0](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/compare/v1.1.5...v2.0.0) (2026-12-21)\n\n### ⚠ BREAKING CHANGES\n\n* Removed the Sleep timer beside quality patch and its settings/resources. Morphe now includes a built-in rearrangeable Sleep timer button in Overlay buttons settings.\n\n### ✨ New Features\n\n* remove sleep timer beside quality patch ([37be38e](https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/commit/37be38e08bf3d7df966c8ac4d1ce7a54ccd733bd))",
+  "download_url": "https://github.com/awesome-vaibhav-07/morphe-custom-youtube-patches/releases/download/v2.0.0/patches-2.0.0.mpp",
   "signature_download_url": "",
-  "version": "1.1.5"
+  "version": "2.0.0"
 }
